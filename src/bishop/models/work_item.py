@@ -5,11 +5,55 @@ Canonical data models for work items (epics, features, stories, tasks).
 These models serve as the translation layer between different PM systems.
 """
 
+from __future__ import annotations
+
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, TYPE_CHECKING
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from bishop.services.code_review_service import CodeReviewInfo
+
+
+class TaskPhase(str, Enum):
+    """Phase of a task in the development lifecycle."""
+
+    RESEARCH = "research"      # Investigation and analysis
+    SCAFFOLD = "scaffold"      # Project structure setup
+    BUILD = "build"            # Core implementation
+    TEST = "test"              # Testing and validation
+    INTEGRATE = "integrate"    # Integration and deployment
+
+    @classmethod
+    def ordered_phases(cls) -> list["TaskPhase"]:
+        """Get phases in execution order."""
+        return [cls.RESEARCH, cls.SCAFFOLD, cls.BUILD, cls.TEST, cls.INTEGRATE]
+
+    @property
+    def display_name(self) -> str:
+        """Get human-readable display name."""
+        return self.value.capitalize()
+
+
+class EpicLevel(str, Enum):
+    """Hierarchy level for epics."""
+
+    SYSTEM = "system"        # System-wide changes (e.g., "Auth System Setup")
+    FEATURE = "feature"      # Feature-level work (e.g., "User Authentication")
+    COMPONENT = "component"  # Component-level work (e.g., "Login Form")
+
+    @classmethod
+    def hierarchy_order(cls) -> list["EpicLevel"]:
+        """Get levels in hierarchy order (highest to lowest)."""
+        return [cls.SYSTEM, cls.FEATURE, cls.COMPONENT]
+
+    @property
+    def display_name(self) -> str:
+        """Get human-readable display name."""
+        return self.value.capitalize()
 
 
 class WorkItemType(str, Enum):
@@ -108,6 +152,57 @@ class WorkItemPriority(str, Enum):
         return mapping.get(self, 2)
 
 
+class Task(BaseModel):
+    """
+    A task with phase information.
+
+    Tasks follow the Bishop methodology phases:
+    Research → Scaffold → Build → Test → Integrate
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid4())[:8], description="Unique task ID")
+    name: str = Field(min_length=1, max_length=500, description="Task name")
+    description: str = Field(default="", description="Task description")
+    phase: TaskPhase = Field(default=TaskPhase.BUILD, description="Development phase")
+    status: "WorkItemStatus" = Field(default=None, description="Task status")
+    assignee: str | None = Field(default=None, description="Assigned user")
+    estimated_hours: float | None = Field(
+        default=None, ge=0, le=1000, description="Estimated hours to complete"
+    )
+    labels: list[str] = Field(default_factory=list, description="Task labels")
+    completed_at: datetime | None = Field(default=None, description="Completion timestamp")
+
+    def __init__(self, **data):
+        # Set default status if not provided
+        if data.get("status") is None:
+            data["status"] = WorkItemStatus.TODO
+        super().__init__(**data)
+
+    @property
+    def is_complete(self) -> bool:
+        """Check if task is complete."""
+        return self.status == WorkItemStatus.DONE
+
+    @property
+    def phase_prefix(self) -> str:
+        """Get task name with phase prefix."""
+        return f"[{self.phase.display_name}] {self.name}"
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert task to dictionary."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "description": self.description,
+            "phase": self.phase.value,
+            "status": self.status.value,
+            "assignee": self.assignee,
+            "estimated_hours": self.estimated_hours,
+            "labels": self.labels,
+            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
+        }
+
+
 class DefinitionOfDone(BaseModel):
     """
     Definition of Done checklist for a story.
@@ -121,6 +216,13 @@ class DefinitionOfDone(BaseModel):
     documentation: bool = Field(default=False, description="Documentation updated")
     code_reviewed: bool = Field(default=False, description="Code reviewed and approved")
     merged: bool = Field(default=False, description="Merged to main branch")
+
+    # CodeRabbit integration - track code review details
+    # Using Any type to avoid circular import issues, actual type is CodeReviewInfo
+    code_review_info: Any | None = Field(
+        default=None,
+        description="Code review details from CodeRabbit (CodeReviewInfo)"
+    )
 
     @property
     def is_complete(self) -> bool:
@@ -149,6 +251,11 @@ class DefinitionOfDone(BaseModel):
         ]
         return sum(items) / len(items) * 100
 
+    @property
+    def has_coderabbit_review(self) -> bool:
+        """Check if CodeRabbit review is attached."""
+        return self.code_review_info is not None
+
 
 class WorkItem(BaseModel):
     """
@@ -168,6 +275,12 @@ class WorkItem(BaseModel):
     status: WorkItemStatus = Field(default=WorkItemStatus.BACKLOG, description="Current status")
     priority: WorkItemPriority = Field(
         default=WorkItemPriority.MEDIUM, description="Priority level"
+    )
+
+    # Epic hierarchy level (only for EPIC type items)
+    epic_level: EpicLevel | None = Field(
+        default=None,
+        description="Epic hierarchy level (SYSTEM > FEATURE > COMPONENT)"
     )
 
     # Estimation

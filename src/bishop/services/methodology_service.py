@@ -16,7 +16,14 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from bishop.models.work_item import WorkItem, WorkItemType, WorkItemStatus
+from bishop.models.work_item import (
+    WorkItem,
+    WorkItemType,
+    WorkItemStatus,
+    Task,
+    TaskPhase,
+    EpicLevel,
+)
 
 
 class StoryRole(str, Enum):
@@ -126,7 +133,7 @@ class UserStory:
     story_points: int | None = None
     complexity: ComplexityLevel = ComplexityLevel.SIMPLE
     suggested_patterns: list[DesignPattern] = field(default_factory=list)
-    tasks: list[str] = field(default_factory=list)
+    tasks: list[Task] = field(default_factory=list)  # Phase-aware tasks
     parent_epic_id: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -156,6 +163,16 @@ class UserStory:
             description += "\n\n## Suggested Design Patterns\n"
             description += "\n".join(f"- {p.value}" for p in self.suggested_patterns)
 
+        if self.tasks:
+            description += "\n\n## Tasks\n"
+            for phase in TaskPhase.ordered_phases():
+                phase_tasks = [t for t in self.tasks if t.phase == phase]
+                if phase_tasks:
+                    description += f"\n### {phase.display_name}\n"
+                    for task in phase_tasks:
+                        status_mark = "x" if task.is_complete else " "
+                        description += f"- [{status_mark}] {task.name}\n"
+
         return WorkItem(
             id=self.id,
             title=self.display_title,
@@ -165,13 +182,34 @@ class UserStory:
             parent_id=self.parent_epic_id,
             story_points=self.story_points,
             labels=["bishop-generated"],
-            metadata={
+            raw_data={
                 "role": self.role.value,
                 "complexity": self.complexity.value,
                 "patterns": [p.value for p in self.suggested_patterns],
+                "tasks": [t.to_dict() for t in self.tasks],
                 **self.metadata,
             },
         )
+
+    @property
+    def tasks_by_phase(self) -> dict[TaskPhase, list[Task]]:
+        """Get tasks grouped by phase."""
+        result: dict[TaskPhase, list[Task]] = {}
+        for task in self.tasks:
+            if task.phase not in result:
+                result[task.phase] = []
+            result[task.phase].append(task)
+        return result
+
+    @property
+    def completed_tasks(self) -> list[Task]:
+        """Get completed tasks."""
+        return [t for t in self.tasks if t.is_complete]
+
+    @property
+    def pending_tasks(self) -> list[Task]:
+        """Get pending tasks."""
+        return [t for t in self.tasks if not t.is_complete]
 
 
 @dataclass
@@ -304,6 +342,7 @@ class MethodologyService:
         title: str,
         description: str,
         stories: list[UserStory] | None = None,
+        level: EpicLevel = EpicLevel.FEATURE,
     ) -> WorkItem:
         """
         Create an epic with associated stories.
@@ -312,6 +351,7 @@ class MethodologyService:
             title: Epic title
             description: Epic description
             stories: Associated user stories
+            level: Epic hierarchy level (SYSTEM > FEATURE > COMPONENT)
 
         Returns:
             Created WorkItem (epic)
@@ -323,6 +363,7 @@ class MethodologyService:
             item_type=WorkItemType.EPIC,
             status=WorkItemStatus.BACKLOG,
             labels=["bishop-generated"],
+            epic_level=level,
         )
 
         # Link stories to epic
@@ -331,6 +372,33 @@ class MethodologyService:
                 story.parent_epic_id = epic.id
 
         return epic
+
+    def create_system_epic(
+        self,
+        title: str,
+        description: str,
+        stories: list[UserStory] | None = None,
+    ) -> WorkItem:
+        """Create a system-level epic for massive system pushes."""
+        return self.create_epic(title, description, stories, level=EpicLevel.SYSTEM)
+
+    def create_feature_epic(
+        self,
+        title: str,
+        description: str,
+        stories: list[UserStory] | None = None,
+    ) -> WorkItem:
+        """Create a feature-level epic."""
+        return self.create_epic(title, description, stories, level=EpicLevel.FEATURE)
+
+    def create_component_epic(
+        self,
+        title: str,
+        description: str,
+        stories: list[UserStory] | None = None,
+    ) -> WorkItem:
+        """Create a component-level epic."""
+        return self.create_epic(title, description, stories, level=EpicLevel.COMPONENT)
 
     def suggest_patterns(
         self,
@@ -507,36 +575,122 @@ class MethodologyService:
     def generate_tasks_for_story(
         self,
         story: UserStory,
-    ) -> list[str]:
+    ) -> list[Task]:
         """
-        Generate implementation tasks for a story.
+        Generate phase-aware implementation tasks for a story.
+
+        Following the Bishop methodology phases:
+        Research → Scaffold → Build → Test → Integrate
 
         Args:
             story: User story
 
         Returns:
-            List of task descriptions
+            List of Task objects with phases
         """
-        tasks = []
+        tasks: list[Task] = []
+        capability_short = story.capability[:40] + ("..." if len(story.capability) > 40 else "")
 
-        # Standard development tasks
-        tasks.append(f"Research and design: {story.capability[:40]}...")
+        # RESEARCH phase
+        tasks.append(Task(
+            name=f"Research: {capability_short}",
+            description="Identify best methodology and patterns for implementation",
+            phase=TaskPhase.RESEARCH,
+            estimated_hours=2.0,
+        ))
 
         if story.complexity != ComplexityLevel.SIMPLE:
-            tasks.append("Create technical design document")
+            tasks.append(Task(
+                name="Create technical design document",
+                description="Document architecture decisions and implementation approach",
+                phase=TaskPhase.RESEARCH,
+                estimated_hours=4.0,
+            ))
 
-        tasks.append(f"Implement core functionality: {story.capability[:40]}...")
-        tasks.append("Write unit tests")
+        # SCAFFOLD phase
+        tasks.append(Task(
+            name="Set up project structure",
+            description="Create necessary files, directories, and dependencies",
+            phase=TaskPhase.SCAFFOLD,
+            estimated_hours=1.0,
+        ))
 
         if story.complexity == ComplexityLevel.COMPLEX:
-            tasks.append("Write integration tests")
-            tasks.append("Security review")
+            tasks.append(Task(
+                name="Configure dependencies and tooling",
+                description="Install and configure required packages and tools",
+                phase=TaskPhase.SCAFFOLD,
+                estimated_hours=2.0,
+            ))
 
-        tasks.append("Update documentation")
-        tasks.append("Code review")
+        # BUILD phase
+        tasks.append(Task(
+            name=f"Implement: {capability_short}",
+            description="Core feature implementation",
+            phase=TaskPhase.BUILD,
+            estimated_hours=8.0 if story.complexity == ComplexityLevel.COMPLEX else 4.0,
+        ))
+
+        # TEST phase
+        tasks.append(Task(
+            name="Write unit tests",
+            description="Create unit tests with >80% coverage",
+            phase=TaskPhase.TEST,
+            estimated_hours=4.0,
+        ))
+
+        if story.complexity != ComplexityLevel.SIMPLE:
+            tasks.append(Task(
+                name="Write integration tests",
+                description="Create integration tests for feature interactions",
+                phase=TaskPhase.TEST,
+                estimated_hours=4.0,
+            ))
+
+        if story.complexity == ComplexityLevel.COMPLEX:
+            tasks.append(Task(
+                name="Security review",
+                description="Review code for security vulnerabilities",
+                phase=TaskPhase.TEST,
+                estimated_hours=2.0,
+            ))
+
+        # INTEGRATE phase
+        tasks.append(Task(
+            name="Update documentation",
+            description="Update README, API docs, and code comments",
+            phase=TaskPhase.INTEGRATE,
+            estimated_hours=2.0,
+        ))
+
+        tasks.append(Task(
+            name="Code review",
+            description="Submit for peer review and address feedback",
+            phase=TaskPhase.INTEGRATE,
+            estimated_hours=2.0,
+        ))
+
+        tasks.append(Task(
+            name="Merge and deploy",
+            description="Merge to main branch and verify deployment",
+            phase=TaskPhase.INTEGRATE,
+            estimated_hours=1.0,
+        ))
 
         story.tasks = tasks
         return tasks
+
+    def generate_phased_tasks(
+        self,
+        story: UserStory,
+    ) -> list[Task]:
+        """
+        Alias for generate_tasks_for_story.
+
+        Generates phase-aware tasks following the Bishop methodology:
+        Research → Scaffold → Build → Test → Integrate
+        """
+        return self.generate_tasks_for_story(story)
 
     def get_feature_plan(self, plan_id: str) -> FeaturePlan | None:
         """Get a feature plan by ID."""

@@ -483,9 +483,9 @@ class TestMethodologyService:
         tasks = service.generate_tasks_for_story(story)
 
         assert len(tasks) >= 4
-        assert any("Research" in t for t in tasks)
-        assert any("Implement" in t for t in tasks)
-        assert any("unit tests" in t.lower() for t in tasks)
+        assert any("Research" in t.name for t in tasks)
+        assert any("Implement" in t.name for t in tasks)
+        assert any("unit tests" in t.name.lower() for t in tasks)
 
     def test_generate_tasks_for_story_complex(self):
         """Test task generation for complex story."""
@@ -502,8 +502,8 @@ class TestMethodologyService:
         tasks = service.generate_tasks_for_story(story)
 
         assert len(tasks) >= 6
-        assert any("integration tests" in t.lower() for t in tasks)
-        assert any("Security review" in t for t in tasks)
+        assert any("integration tests" in t.name.lower() for t in tasks)
+        assert any("Security review" in t.name for t in tasks)
 
     def test_get_feature_plan(self):
         """Test getting a feature plan."""

@@ -172,6 +172,22 @@ class Settings(BaseSettings):
     )
 
     # =========================================================================
+    # CodeRabbit Integration (Automatic PR Reviews)
+    # =========================================================================
+
+    coderabbit_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias="CODERABBIT_API_KEY",
+        description="CodeRabbit API key for automatic PR reviews",
+    )
+
+    coderabbit_auto_review: bool = Field(
+        default=True,
+        validation_alias="CODERABBIT_AUTO_REVIEW",
+        description="Automatically trigger reviews on PR creation",
+    )
+
+    # =========================================================================
     # Validators
     # =========================================================================
 
@@ -212,6 +228,11 @@ class Settings(BaseSettings):
     def is_azure_devops_configured(self) -> bool:
         """Check if Azure DevOps integration is configured."""
         return all([self.azure_devops_org_url, self.azure_devops_pat])
+
+    @property
+    def is_coderabbit_configured(self) -> bool:
+        """Check if CodeRabbit integration is configured."""
+        return self.coderabbit_api_key is not None
 
     @property
     def log_level(self) -> Literal["DEBUG", "INFO", "WARNING", "ERROR"]:

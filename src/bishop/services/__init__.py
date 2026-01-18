@@ -18,6 +18,14 @@ from bishop.services.methodology_service import (
     create_user_story,
     suggest_design_patterns,
 )
+from bishop.services.code_review_service import (
+    CodeReviewStatus,
+    ReviewSeverity,
+    ReviewIssue,
+    CodeReviewInfo,
+    CodeRabbitService,
+    create_coderabbit_service,
+)
 
 __all__ = [
     # Git Service
@@ -36,4 +44,11 @@ __all__ = [
     "UserStory",
     "create_user_story",
     "suggest_design_patterns",
+    # Code Review Service (CodeRabbit)
+    "CodeReviewStatus",
+    "ReviewSeverity",
+    "ReviewIssue",
+    "CodeReviewInfo",
+    "CodeRabbitService",
+    "create_coderabbit_service",
 ]
