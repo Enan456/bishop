@@ -21,6 +21,14 @@ from bishop.claude_executor.session_manager import (
     SessionManager,
     SessionNotFoundError,
 )
+from bishop.claude_executor.instance_communicator import (
+    ClaudeInstance,
+    InstanceCommunicator,
+    InstanceMessage,
+    InstanceMessageType,
+    InstanceState,
+    create_instance_communicator,
+)
 
 __all__ = [
     # Executor
@@ -41,4 +49,11 @@ __all__ = [
     "Message",
     "MessageHandler",
     "MessageType",
+    # Instance Communicator
+    "ClaudeInstance",
+    "InstanceCommunicator",
+    "InstanceMessage",
+    "InstanceMessageType",
+    "InstanceState",
+    "create_instance_communicator",
 ]
