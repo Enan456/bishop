@@ -21,6 +21,15 @@ from bishop.models.tags import (
     TagSet,
 )
 
+from bishop.models.workspace import (
+    ProjectStatus,
+    ProjectType,
+    Project,
+    Workspace,
+    GitHubStory,
+    GitHubEpic,
+)
+
 __all__ = [
     # Work Item Core
     "WorkItem",
@@ -42,4 +51,11 @@ __all__ = [
     "EffortTag",
     "Tag",
     "TagSet",
+    # Workspace System
+    "ProjectStatus",
+    "ProjectType",
+    "Project",
+    "Workspace",
+    "GitHubStory",
+    "GitHubEpic",
 ]

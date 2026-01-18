@@ -26,6 +26,10 @@ from bishop.services.code_review_service import (
     CodeRabbitService,
     create_coderabbit_service,
 )
+from bishop.services.workspace_service import (
+    WorkspaceService,
+    create_workspace_service,
+)
 
 __all__ = [
     # Git Service
@@ -51,4 +55,7 @@ __all__ = [
     "CodeReviewInfo",
     "CodeRabbitService",
     "create_coderabbit_service",
+    # Workspace Service
+    "WorkspaceService",
+    "create_workspace_service",
 ]
