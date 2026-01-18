@@ -1,0 +1,47 @@
+# Bishop - Claude Code Execution Container
+# Isolated environment for secure Claude Code execution
+
+FROM python:3.12-slim
+
+WORKDIR /workspace
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    git \
+    tmux \
+    jq \
+    ripgrep \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Node.js (required for Claude Code CLI)
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Claude Code CLI
+RUN npm install -g @anthropic-ai/claude-code
+
+# Install Beads CLI (for work item management)
+RUN npm install -g @beads/bd
+
+# Create non-root user with limited permissions
+RUN useradd -m -u 1000 claude \
+    && mkdir -p /workspace /home/claude/.config \
+    && chown -R claude:claude /workspace /home/claude
+
+# Switch to non-root user
+USER claude
+
+# Environment variables
+ENV HOME=/home/claude
+ENV WORKSPACE=/workspace
+ENV PYTHONUNBUFFERED=1
+
+# Default command - keep container running for exec commands
+CMD ["tail", "-f", "/dev/null"]
+
+# Labels
+LABEL org.opencontainers.image.title="Bishop Claude Executor"
+LABEL org.opencontainers.image.description="Isolated environment for Claude Code execution"
+LABEL org.opencontainers.image.vendor="Bishop"

@@ -1,0 +1,80 @@
+# Bishop Docker Compose Configuration
+# Full stack deployment with all services
+
+version: '3.8'
+
+services:
+  # Main Bishop application
+  bishop:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: bishop-app
+    ports:
+      - "${BISHOP_PORT:-8000}:8000"
+    environment:
+      - BISHOP_DEBUG=${BISHOP_DEBUG:-false}
+      - BISHOP_SECRET_KEY=${BISHOP_SECRET_KEY}
+      - BISHOP_HOST=0.0.0.0
+      - BISHOP_PORT=8000
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - BEADS_ACTOR=${BEADS_ACTOR:-bishop}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - JIRA_BASE_URL=${JIRA_BASE_URL:-}
+      - JIRA_EMAIL=${JIRA_EMAIL:-}
+      - JIRA_API_TOKEN=${JIRA_API_TOKEN:-}
+      - AZURE_DEVOPS_ORG_URL=${AZURE_DEVOPS_ORG_URL:-}
+      - AZURE_DEVOPS_PAT=${AZURE_DEVOPS_PAT:-}
+    volumes:
+      # Mount workspace for project access
+      - ${WORKSPACE_PATH:-.}:/workspace:rw
+      # Mount .beads directory for persistence
+      - beads_data:/workspace/.beads
+      # Docker socket for Claude execution management
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - bishop-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Claude Code execution container (template)
+  # Multiple instances are created dynamically by the executor
+  claude-executor:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.claude
+    image: bishop-claude:latest
+    container_name: bishop-claude-template
+    profiles:
+      - build-only  # Don't start by default, just build the image
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - BEADS_ACTOR=claude-agent
+    volumes:
+      - ${WORKSPACE_PATH:-.}:/workspace:rw
+    networks:
+      - bishop-network
+    # Security constraints
+    mem_limit: 2g
+    cpus: 1.0
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+
+networks:
+  bishop-network:
+    driver: bridge
+
+volumes:
+  beads_data:
+    driver: local

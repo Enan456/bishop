@@ -1,0 +1,149 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bishop"
+version = "0.1.0"
+description = "Project Management Integration Hub - Connect PM tools with Claude Code intelligence"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [
+    { name = "Bishop Team" }
+]
+keywords = [
+    "project-management",
+    "claude-code",
+    "beads",
+    "jira",
+    "github",
+    "azure-devops",
+    "ai-assisted",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    # Web Framework
+    "nicegui>=2.0.0",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+
+    # Data Validation
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+
+    # HTTP Client
+    "httpx>=0.28.0",
+
+    # Git Integration
+    "gitpython>=3.1.0",
+
+    # Security
+    "keyring>=25.0.0",
+    "python-dotenv>=1.0.0",
+
+    # Async Support
+    "anyio>=4.0.0",
+
+    # Docker Integration
+    "docker>=7.0.0",
+
+    # WebSocket
+    "websockets>=13.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+    "pre-commit>=4.0.0",
+]
+
+[project.scripts]
+bishop = "bishop.main:main"
+
+[project.urls]
+Homepage = "https://github.com/bishop-pm/bishop"
+Documentation = "https://github.com/bishop-pm/bishop#readme"
+Repository = "https://github.com/bishop-pm/bishop"
+Issues = "https://github.com/bishop-pm/bishop/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bishop"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # Pyflakes
+    "I",      # isort
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "UP",     # pyupgrade
+    "ARG",    # flake8-unused-arguments
+    "SIM",    # flake8-simplify
+]
+ignore = [
+    "E501",   # line too long (handled by formatter)
+    "B008",   # do not perform function calls in argument defaults
+    "B904",   # raise without from inside except
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["bishop"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = [
+    "docker.*",
+    "gitpython.*",
+    "keyring.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-v --cov=bishop --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["src/bishop"]
+branch = true
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise NotImplementedError",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+]
