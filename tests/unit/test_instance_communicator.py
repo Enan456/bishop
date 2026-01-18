@@ -330,6 +330,11 @@ class TestInstanceCommunicator:
         recipient1 = await comm.create_instance(name="Recipient 1")
         recipient2 = await comm.create_instance(name="Recipient 2")
 
+        # Clear discovery messages from queue
+        sender.message_queue.clear()
+        recipient1.message_queue.clear()
+        recipient2.message_queue.clear()
+
         msg = await comm.broadcast(
             sender_id=sender.id,
             message_content="Hello everyone!",
@@ -483,6 +488,237 @@ class TestInstanceCommunicator:
         await comm.create_instance(name="Test")
 
         assert ("created", "Test") in callback_data
+
+
+class TestAutoDiscovery:
+    """Tests for auto-discovery feature."""
+
+    @pytest.mark.asyncio
+    async def test_auto_discovery_on_create(self):
+        """Test that new instances are announced to existing ones."""
+        comm = InstanceCommunicator()
+
+        # Create first instance
+        inst1 = await comm.create_instance(name="Instance 1")
+        assert len(inst1.message_queue) == 0  # No messages yet
+
+        # Create second instance - should trigger discovery
+        inst2 = await comm.create_instance(name="Instance 2")
+
+        # inst1 should have received a discovery message
+        assert len(inst1.message_queue) == 1
+        msg = inst1.message_queue[0]
+        assert msg.message_type == InstanceMessageType.DISCOVERY
+        assert msg.content["name"] == "Instance 2"
+
+    @pytest.mark.asyncio
+    async def test_manual_discovery(self):
+        """Test manual instance discovery."""
+        comm = InstanceCommunicator()
+        comm._discovery_enabled = False  # Disable auto-discovery
+
+        inst1 = await comm.create_instance(name="Instance 1")
+        inst2 = await comm.create_instance(name="Instance 2")
+        inst3 = await comm.create_instance(name="Instance 3")
+
+        # Manually discover from inst1
+        discovered = await comm.discover_instances(inst1.id)
+
+        assert len(discovered) == 2
+        assert len(inst1.message_queue) == 2  # Two discovery messages
+
+
+class TestResponseHandling:
+    """Tests for response handling."""
+
+    @pytest.mark.asyncio
+    async def test_respond_to_message(self):
+        """Test responding to a message."""
+        comm = InstanceCommunicator()
+
+        sender = await comm.create_instance(name="Sender")
+        recipient = await comm.create_instance(name="Recipient")
+
+        # Clear discovery messages
+        recipient.message_queue.clear()
+        sender.message_queue.clear()
+
+        # Send a query
+        query = await comm.query_instance(
+            sender_id=sender.id,
+            recipient_id=recipient.id,
+            query="What is your status?",
+        )
+
+        # Respond to the query
+        response = await comm.respond(
+            sender_id=recipient.id,
+            original_message=query,
+            response_content={"status": "healthy", "load": 0.5},
+        )
+
+        assert response.message_type == InstanceMessageType.RESPONSE
+        assert response.response_to == query.id
+        assert response.content["status"] == "healthy"
+
+    @pytest.mark.asyncio
+    async def test_acknowledge_message(self):
+        """Test acknowledging a message."""
+        comm = InstanceCommunicator()
+
+        sender = await comm.create_instance(name="Sender")
+        recipient = await comm.create_instance(name="Recipient")
+
+        recipient.message_queue.clear()
+        sender.message_queue.clear()
+
+        # Send a task
+        task = await comm.send_task(
+            sender_id=sender.id,
+            recipient_id=recipient.id,
+            task_description="Do something",
+        )
+
+        # Acknowledge
+        ack = await comm.acknowledge(
+            sender_id=recipient.id,
+            original_message=task,
+        )
+
+        assert ack.message_type == InstanceMessageType.ACK
+        assert ack.content["ack"] is True
+        assert ack.response_to == task.id
+
+
+class TestRequestResponse:
+    """Tests for request-response pattern."""
+
+    @pytest.mark.asyncio
+    async def test_request_timeout(self):
+        """Test request times out when no response."""
+        comm = InstanceCommunicator()
+
+        sender = await comm.create_instance(name="Sender")
+        recipient = await comm.create_instance(name="Recipient")
+
+        # Request with short timeout (no one will respond)
+        result = await comm.request(
+            sender_id=sender.id,
+            recipient_id=recipient.id,
+            query="ping",
+            timeout_seconds=0.1,
+        )
+
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_request_with_response(self):
+        """Test request-response pattern with actual response."""
+        comm = InstanceCommunicator()
+
+        sender = await comm.create_instance(name="Sender")
+        recipient = await comm.create_instance(name="Recipient")
+
+        recipient.message_queue.clear()
+        sender.message_queue.clear()
+
+        async def respond_to_queries():
+            # Wait a bit then respond
+            await asyncio.sleep(0.05)
+            pending = comm.get_pending_messages(recipient.id)
+            for msg in pending:
+                if msg.message_type == InstanceMessageType.QUERY:
+                    await comm.respond(
+                        sender_id=recipient.id,
+                        original_message=msg,
+                        response_content={"answer": "pong"},
+                    )
+
+        # Start responder in background
+        responder_task = asyncio.create_task(respond_to_queries())
+
+        # Send request
+        result = await comm.request(
+            sender_id=sender.id,
+            recipient_id=recipient.id,
+            query="ping",
+            timeout_seconds=1.0,
+        )
+
+        await responder_task
+
+        assert result is not None
+        assert result.content["answer"] == "pong"
+
+
+class TestConversationTracking:
+    """Tests for conversation tracking."""
+
+    @pytest.mark.asyncio
+    async def test_get_messages_between(self):
+        """Test getting messages between two instances."""
+        comm = InstanceCommunicator()
+        comm._discovery_enabled = False  # Disable auto-discovery for this test
+
+        inst1 = await comm.create_instance(name="Instance 1")
+        inst2 = await comm.create_instance(name="Instance 2")
+        inst3 = await comm.create_instance(name="Instance 3")
+
+        # Send messages between inst1 and inst2
+        await comm.send_task(inst1.id, inst2.id, "Task 1")
+        await comm.send_task(inst2.id, inst1.id, "Task 2")
+        await comm.send_task(inst1.id, inst3.id, "Task 3")  # Different pair
+
+        messages = comm.get_messages_between(inst1.id, inst2.id)
+
+        assert len(messages) == 2
+
+    @pytest.mark.asyncio
+    async def test_get_conversation_chain(self):
+        """Test getting conversation chain."""
+        comm = InstanceCommunicator()
+
+        inst1 = await comm.create_instance(name="Instance 1")
+        inst2 = await comm.create_instance(name="Instance 2")
+
+        inst1.message_queue.clear()
+        inst2.message_queue.clear()
+
+        # Start a conversation
+        query = await comm.query_instance(inst1.id, inst2.id, "Question 1")
+        response = await comm.respond(inst2.id, query, {"answer": "Answer 1"})
+
+        conversation = comm.get_conversation(response.id)
+
+        assert len(conversation) == 2
+        assert conversation[0].id == query.id
+        assert conversation[1].id == response.id
+
+
+class TestHeartbeat:
+    """Tests for heartbeat functionality."""
+
+    @pytest.mark.asyncio
+    async def test_send_heartbeat(self):
+        """Test sending heartbeat to all instances."""
+        comm = InstanceCommunicator()
+
+        inst1 = await comm.create_instance(name="Instance 1")
+        inst2 = await comm.create_instance(name="Instance 2")
+        inst3 = await comm.create_instance(name="Instance 3")
+
+        # Clear discovery messages
+        inst1.message_queue.clear()
+        inst2.message_queue.clear()
+        inst3.message_queue.clear()
+
+        # Send heartbeat from inst1
+        heartbeats = await comm.send_heartbeat(inst1.id)
+
+        assert len(heartbeats) == 2
+        assert all(h.message_type == InstanceMessageType.HEARTBEAT for h in heartbeats)
+        assert len(inst2.message_queue) == 1
+        assert len(inst3.message_queue) == 1
 
 
 class TestFactoryFunction:
